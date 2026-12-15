@@ -41,6 +41,10 @@ body.collapsed #paymentPage{margin-left:0}
 #paymentPage td:nth-child(2){text-align:left}
 #paymentPage td small{display:block;color:#aaa;margin-top:3px}
 #paymentPage .payment-warn{color:#ffad6a}
+#paymentTotals th,#paymentTotals td{background:#32251a;color:#ffbe86;border-top:2px solid #ff9a45;padding:8px;font-weight:700}
+#paymentTotals th{text-align:left}
+#paymentTotals [data-total-amount]{font-variant-numeric:tabular-nums}
+#paymentTotals td small{font-weight:400}
 #paymentBreakdown{border:1px solid #444;border-radius:4px;padding:8px;max-width:720px}
 #paymentBreakdown summary{cursor:pointer;margin-bottom:5px}
 @media(max-width:680px){#paymentPage{padding-inline:8px}#paymentQuery{min-width:0;width:100%}.payment-grid table{font-size:11px}}
@@ -61,7 +65,7 @@ body.collapsed #paymentPage{margin-left:0}
  <section id="paymentAccrued" aria-live="polite" hidden></section>
  <p id="paymentSummary" aria-live="polite"></p>
  <details id="paymentBreakdown" open><summary>Tiền công theo người cho các item đã tick</summary><div class="payment-grid"><table><thead><tr><th>Thành viên</th><th>PE (VND)</th><th>QA (VND)</th><th>Tổng (VND)</th></tr></thead><tbody id="paymentPeople"></tbody></table></div></details>
- <div class="payment-grid payment-lines"><table><thead><tr><th>Chọn</th><th>Item / Project</th><th>Mã SCH</th><th>Delivery</th><th>Status</th><th>Rebar (t)</th><th>Mesh/Accs (t)</th><th>Special (t)</th><th>PE</th><th>Tiền PE</th><th>QA</th><th>Tiền QA</th><th>Kiểm tra</th></tr></thead><tbody id="paymentLines"></tbody></table></div>
+ <div class="payment-grid payment-lines"><table><thead><tr><th>Chọn</th><th>Item / Project</th><th>Mã SCH</th><th>Delivery</th><th>Status</th><th>Rebar (t)</th><th>Mesh/Accs (t)</th><th>Special (t)</th><th>PE</th><th>Tiền PE</th><th>QA</th><th>Tiền QA</th><th>Kiểm tra</th></tr></thead><tbody id="paymentLines"></tbody><tfoot id="paymentTotals" hidden></tfoot></table></div>
 </section><dialog id="modal"><form id="form"><h2 id="modalTitle">New line</h2><label>Item<input name="item" required></label><label>Project<input name="project" required list="projects"></label><datalist id="projects"></datalist><label>Group<select name="group"><option>Completed</option><option>HOLD</option><option>REO PRIME WP</option><option>Progress Claim Check</option></select></label><label>Dept<select name="dept"><option>SCH</option><option>3D</option></select></label><div style="display:flex;gap:8px"><label style="flex:1">PE<select name="pe" class="peopleSelect"></select></label><label style="flex:1">QA<select name="qa" class="peopleSelect"></select></label><label style="flex:1">PC<select name="pc" class="peopleSelect"></select></label></div><div style="display:flex;gap:8px"><label style="flex:1">Required by<input type="date" name="required"></label><label style="flex:1">Delivery<input type="date" name="delivery"></label></div><label>Ctrl code<input name="code"></label><div class="fields"><label>Schedule no.<input name="schedule"></label><label>Status<select name="status"><option></option><option>In Planning</option><option>In RFI</option><option>On Hold</option><option>To be Confirmed</option><option>In Progress</option><option>Ready for QA</option><option>QA In Progress</option><option>Released for Review</option><option>Released</option><option>Release</option><option>QA completed</option><option>Issued</option><option>Completed</option></select></label><label>Priority<select name="priority"><option></option><option>Date Confirmed</option><option>High</option><option>Urgent</option><option>Normal</option></select></label><label>Rebar (T)<input name="rebar" type="number" min="0" step="any"></label><label>Mesh/Accs (T)<input name="mesh" type="number" min="0" step="any"></label><label>Special (T)<input name="special" type="number" min="0" step="any"></label><label>Rev reason<input name="reason"></label></div><label>Notes<textarea name="notes" rows="2"></textarea></label><div class="actions"><button type="button" onclick="modal.close()">Cancel</button><button class="primary">Save line</button></div></form></dialog><dialog id="peopleModal"><h2>Manage people</h2><form id="peopleForm"><label>Full name<input id="newPerson" required maxlength="80"></label><label>Avatar colour<input type="color" id="newColor" value="#60a5fa" style="height:42px;cursor:pointer"></label><button class="primary">Add person</button></form><div id="peopleList"></div><div class="actions"><button onclick="document.getElementById('peopleModal').close()">Done</button></div></dialog><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script>
 const names=['Completed','HOLD','REO PRIME WP','Progress Claim Check'];let rows=[];let sortOn=false,editing=null,closed=new Set(),selected=new Set();const $=id=>document.getElementById(id),search=$('search'),global=$('global'),person=$('person'),filter=$('filter'),modal=$('modal'),form=$('form');const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const fmt=s=>s?new Date(s+'T00:00:00').toLocaleDateString('en-AU',{day:'numeric',month:'short'}):'';const palette=['#60a5fa','#34d399','#f472b6','#a78bfa','#facc15','#22d3ee','#fb7185','#fb923c']; let personColors=new Map();const autoColor=s=>{let h=0;for(const c of s)h=(Math.imul(h,31)+c.charCodeAt(0))>>>0;return palette[h%palette.length]};const avatarColor=s=>personColors.get(s)||autoColor(s);const ink=c=>{let n=parseInt(c.slice(1),16);return (0.299*(n>>16)+0.587*((n>>8)&255)+0.114*(n&255))>145?"#171717":"#ffffff"};const avatar=s=>s?`<span class="avatar" style="background:${avatarColor(s)};color:${ink(avatarColor(s))}" title="${esc(s)}">${esc(/^lucky(?:\s|$)/i.test(s.trim())?'T':s.split(/\s+/).map(x=>x[0]).join('').slice(0,3))}</span>`:'';function total(r){return ['rebar','mesh','special'].some(k=>r[k]!==''&&r[k]!=null)?Number(['rebar','mesh','special'].reduce((a,k)=>a+(Number(r[k])||0),0).toFixed(6)):''}let people=[];const roleFilters={pe:$('peFilter'),qa:$('qaFilter'),pc:$('pcFilter')};let restoredFilters=null;function refreshPeople(){for(const [key,el] of Object.entries({any:person,...roleFilters})){let v=restoredFilters?.[key]??el.value;el.innerHTML=`<option value="">${key==='any'?'Any person':key.toUpperCase()+': All'}</option>`+people.map(n=>`<option value="${esc(n)}">${key==='any'?'':key.toUpperCase()+': '}${esc(n)}</option>`).join('');el.value=people.includes(v)?v:'';}restoredFilters=null;document.querySelectorAll('.peopleSelect').forEach(el=>{let old=el.value;el.innerHTML='<option value="">Unassigned</option>'+people.map(n=>`<option>${esc(n)}</option>`).join('');el.value=old});$('peopleList').innerHTML=people.map(n=>`<div class="memberrow"><span>${avatar(n)} &nbsp; ${esc(n)}</span><div style="display:flex;align-items:center;gap:8px"><input type="color" title="Change avatar colour" aria-label="Change avatar colour" value="${avatarColor(n)}" onchange="changeColor(${people.indexOf(n)},this.value)" style="width:38px;height:30px;cursor:pointer"><button class="danger" onclick="deletePerson(${people.indexOf(n)})">Remove</button></div></div>`).join('');}function openPeople(){if(!admin||busy)return;refreshPeople();$('newColor').value=palette[people.length%palette.length];$('peopleModal').showModal()}$('peopleForm').onsubmit=e=>{e.preventDefault();let n=$('newPerson').value.trim();if(!n||!admin)return;if(people.some(x=>x.toLowerCase()===n.toLowerCase()))return alert('Person already exists');mutate(async()=>{check(await db.from('people').insert({full_name:n,avatar_color:$('newColor').value}));$('newPerson').value='';$('newColor').value=palette[(people.length+1)%palette.length]});};function save(){render()}
 function matchesFilters(r){return (!person.value||[r.pe,r.qa,r.pc].includes(person.value))&&Object.entries(roleFilters).every(([k,el])=>!el.value||r[k]===el.value)&&Object.values(r).join(' ').toLowerCase().includes(search.value.toLowerCase())&&(!filter.value||r.group===filter.value)}function saveView(){localStorage.setItem('prime-view',JSON.stringify([search.value,person.value,filter.value,sortOn,...Object.values(roleFilters).map(el=>el.value)]));alert('View saved on this browser')}function clearView(){search.value=global.value=person.value=filter.value='';Object.values(roleFilters).forEach(el=>el.value='');sortOn=false;selected.clear();render()}function render(){if(!profile)return;syncItemWidth();$('groups').innerHTML=names.map((g,i)=>{if(filter.value&&filter.value!==g)return '';let list=rows.filter(r=>r.group===g&&matchesFilters(r));if(sortOn)list.sort((a,b)=>(a.required||'9999').localeCompare(b.required||'9999'));return `<section class="group"><div class="grouphead"><button onclick="collapse(${i})">${closed.has(i)?'▸':'▾'}</button>${g}<span class="count">${list.length} ${list.length===1?'line':'lines'}</span><button onclick="edit(null,names[${i}])">···</button></div>${closed.has(i)?'':`<div class="gridwrap" style="border-left-color:${['#187b50','#ad3545','#ff8b24','#999'][i]}"><table><colgroup><col style="width:34px"><col style="width:var(--item-width,500px)"><col style="width:235px"><col style="width:95px"><col style="width:82px"><col style="width:82px"><col style="width:82px"><col style="width:110px"><col style="width:95px"><col style="width:125px"><col style="width:100px"><col style="width:120px"><col style="width:110px"><col style="width:105px"><col style="width:115px"><col style="width:130px"><col style="width:120px"><col style="width:150px"></colgroup><thead><tr><th><input type="checkbox" onchange="selectGroup(${i},this.checked)"></th>${['Item','Project','Dept','PE','QA','PC','Required by','Delivery','Ctrl code','Schedule no.','Status','Priority','Rebar','Mesh/Accs','Special','TOTAL','Rev reason'].map(x=>x==='Item'?itemHeading():`<th>${x}</th>`).join('')}</tr></thead><tbody>${list.map(r=>`<tr><td><input type="checkbox" ${selected.has(r.id)?'checked':''} onchange="this.checked?selected.add(${r.id}):selected.delete(${r.id})"></td><td class="item" onclick="inlineEdit(event,${r.id},'item')">${esc(r.item)}<span onclick="event.stopPropagation();inlineEdit(event,${r.id},'notes')" title="Notes">▣${r.notes?' •':''}</span></td><td class="editable" onclick="inlineEdit(event,${r.id},'project')">${esc(r.project)}</td><td class="editable" onclick="inlineEdit(event,${r.id},'dept')">${esc(r.dept)}</td><td class="editable" onclick="inlineEdit(event,${r.id},'pe')">${avatar(r.pe)}</td><td class="editable" onclick="inlineEdit(event,${r.id},'qa')">${avatar(r.qa)}</td><td class="editable" onclick="inlineEdit(event,${r.id},'pc')">${avatar(r.pc)}</td><td class="editable" onclick="inlineEdit(event,${r.id},'required')">${fmt(r.required)}</td><td class="editable" onclick="inlineEdit(event,${r.id},'delivery')">${fmt(r.delivery)}</td><td class="editable" onclick="inlineEdit(event,${r.id},'code')">${esc(r.code)}</td>${['schedule','status','priority','rebar','mesh','special','total','reason'].map(k=>`<td class="editable" onclick="inlineEdit(event,${r.id},'${k}')">${k==='total'?total(r):['status','priority'].includes(k)&&r[k]?`<span class="badge" data-status="${esc(r[k])}">${esc(r[k])}</span>`:esc(r[k])}</td>`).join('')}</tr>`).join('')}<tr class="add" onclick="edit(null,names[${i}])"><td></td><td colspan="17">＋ Add line</td></tr><tr class="total"><td></td><td>TOTAL: ${list.length} ${list.length===1?'line':'lines'}</td>${'<td></td>'.repeat(11)}${['rebar','mesh','special','total'].map(k=>`<td class="sum">${list.reduce((a,r)=>a+(Number(k==='total'?total(r):r[k])||0),0).toFixed(3)}</td>`).join('')}<td></td></tr></tbody></table></div>`}</section>`}).join('');applyRole()}
@@ -193,27 +197,51 @@ function paymentPeopleOptions(){
     el.value=current;
   }
 }
-function renderPaymentAccrued(visible,duplicates){
-  const box=$('paymentAccrued');
-  const roles=Object.entries(payRoleFilters).map(([role,el])=>[role,el.value]).filter(([,name])=>name);
-  box.hidden=!roles.length||!payLoaded;
-  if(box.hidden){box.replaceChildren();return}
-  const sums={pe:0,qa:0};
-  let included=0,repeat=0,invalid=0;
+function paymentFilteredTotals(visible,duplicates){
+  const selected=Object.entries(payRoleFilters).map(([role,el])=>[role,el.value]).filter(([,name])=>name);
+  const roles=new Set(selected.length?selected.map(([role])=>role):['pe','qa']);
+  const sums={pe:0,qa:0}, tonnes={rebar:0,mesh:0,special:0};
+  let included=0,repeat=0,invalid=0,unassigned=0;
   for(const r of visible){
     const amount=paymentFor(r);
     if(!amount){invalid++;continue}
     if(duplicates.get(paymentRef(r))>1){repeat++;continue}
     included++;
-    for(const [role] of roles)sums[role]+=amount[role];
+    for(const key of payKeys)tonnes[key]+=Number(r[key]||0);
+    for(const role of roles){
+      if(r[role])sums[role]+=amount[role];
+      else unassigned+=amount[role];
+    }
   }
+  return {selected,roles,sums,tonnes,included,repeat,invalid,unassigned};
+}
+function renderPaymentAccrued({selected,sums,included,repeat,invalid}){
+  const box=$('paymentAccrued');
+  box.hidden=!selected.length||!payLoaded;
+  if(box.hidden){box.replaceChildren();return}
   const scope=$('paymentMonth').value||'Tất cả tháng';
   const group=$('paymentGroup').value||'Tất cả nhóm';
   box.innerHTML=`<strong>Lũy kế theo bộ lọc · ${esc(scope)} · ${esc(group)}</strong>`+
-    roles.map(([role,name])=>`<p>${role.toUpperCase()} · ${esc(name)}: <b>${payMoney.format(sums[role])} đ</b></p>`).join('')+
+    selected.map(([role,name])=>`<p>${role.toUpperCase()} · ${esc(name)}: <b>${payMoney.format(sums[role])} đ</b></p>`).join('')+
     `<small>${included} item tính tiền · Tạm tính, không phải số đã trả`+
     (repeat?` · Bỏ ${repeat} dòng trùng mã SCH`:'')+
     (invalid?` · Bỏ ${invalid} dòng chưa có khối lượng hợp lệ`:'')+'</small>';
+}
+function renderPaymentTotals({roles,sums,tonnes,included,repeat,invalid,unassigned}){
+  const footer=$('paymentTotals');
+  footer.hidden=!payLoaded;
+  if(footer.hidden){footer.replaceChildren();return}
+  const money=role=>roles.has(role)?payMoney.format(sums[role]):'–';
+  const notes=[
+    repeat?`Bỏ ${repeat} dòng trùng mã SCH`:'',
+    invalid?`Bỏ ${invalid} dòng thiếu/sai khối lượng`:'',
+    unassigned?`Chưa phân công: ${payMoney.format(unassigned)} đ`:''
+  ].filter(Boolean);
+  footer.innerHTML=`<tr><th scope="row" colspan="5">TOTAL <small>${included} item theo bộ lọc</small></th>`+
+    payKeys.map(k=>`<td data-total-weight="${k}">${payWeight.format(tonnes[k])}</td>`).join('')+
+    `<td></td><td data-total-amount="pe">${money('pe')}</td><td></td><td data-total-amount="qa">${money('qa')}</td>`+
+    `<td data-total-amount="combined">${payMoney.format(sums.pe+sums.qa)} đ`+
+    (notes.length?`<small>${notes.join(' · ')}</small>`:'')+'</td></tr>';
 }
 function payVisible(){
   const month=$('paymentMonth').value, group=$('paymentGroup').value, q=$('paymentQuery').value.trim().toLowerCase();
@@ -228,6 +256,8 @@ function renderPayment(){
     $('paymentSummary').textContent='';
     $('paymentAccrued').hidden=true;
     $('paymentAccrued').replaceChildren();
+    $('paymentTotals').hidden=true;
+    $('paymentTotals').replaceChildren();
     $('paymentPeople').replaceChildren();
     $('paymentLines').replaceChildren();
     return;
@@ -235,7 +265,9 @@ function renderPayment(){
   const rate=(category,role)=>payMoney.format(paymentRates[role][category]);
   $('paymentRates').textContent=`VND/t · Rebar: PE ${rate('rebar','pe')}, QA ${rate('rebar','qa')} · Special: PE ${rate('special','pe')}, QA ${rate('special','qa')} · Mesh/Accs: PE ${rate('mesh','pe')}, QA ${rate('mesh','qa')}`;
   const vv=payVisible(), shown=new Set(vv.map(r=>r.id)), dup=paymentDuplicates();
-  renderPaymentAccrued(vv,dup);
+  const totals=paymentFilteredTotals(vv,dup);
+  renderPaymentAccrued(totals);
+  renderPaymentTotals(totals);
   const byPerson=new Map();
   let pe=0,qa=0,unassigned=0,hidden=0,invalid=0,selected=0,dupes=0;
   for(const r of rows){
@@ -286,7 +318,7 @@ $('paymentSelect').onclick=()=>{
 $('paymentClear').onclick=()=>{paySelection.clear();renderPayment()};
 const check=x=>{if(x.error)throw x.error;return x.data};
 function applyRole(){$('paymentNav').hidden=!admin;document.body.classList.toggle('viewer',!admin);document.querySelectorAll('.toolbar button').forEach(b=>{if(/New line|Person|Export|Delete selected/.test(b.textContent))b.hidden=!admin});document.querySelectorAll('.add,.grouphead button:last-child, #groups input[type=checkbox]').forEach(b=>b.hidden=!admin)}
-function showWorkspace(on){document.querySelectorAll('header,aside,main').forEach(e=>e.hidden=!on);$('login').hidden=on;if(!on){payOpen=false;payLoaded=false;paymentRates=null;paymentRateState="idle";paySelection.clear();Object.values(payRoleFilters).forEach(el=>{el.options.length=1;el.value=''});$('paymentAccrued').hidden=true;$('paymentAccrued').replaceChildren();$('paymentRates').textContent='';$('paymentPeople').replaceChildren();$('paymentLines').replaceChildren();$('paymentSummary').textContent=''}openPayment(payOpen)}
+function showWorkspace(on){document.querySelectorAll('header,aside,main').forEach(e=>e.hidden=!on);$('login').hidden=on;if(!on){payOpen=false;payLoaded=false;paymentRates=null;paymentRateState="idle";paySelection.clear();Object.values(payRoleFilters).forEach(el=>{el.options.length=1;el.value=''});$('paymentAccrued').hidden=true;$('paymentAccrued').replaceChildren();$('paymentTotals').hidden=true;$('paymentTotals').replaceChildren();$('paymentRates').textContent='';$('paymentPeople').replaceChildren();$('paymentLines').replaceChildren();$('paymentSummary').textContent=''}openPayment(payOpen)}
 async function load(){if(!profile)return;if(loading){pending=true;return}loading=true;let token=epoch;try{let [p,j,w]=await Promise.all(['people','projects','work_items'].map(t=>db.from(t).select('*').order('created_at')));if(token!==epoch)return;let pp=check(p),jj=check(j),ww=check(w);personColors=new Map(pp.filter(x=>/^#[0-9a-f]{6}$/i.test(x.avatar_color||'')).map(x=>[x.full_name,x.avatar_color]));personIds=new Map(pp.map(x=>[x.full_name,x.id]));projectIds=new Map(jj.map(x=>[x.project_name,x.id]));let pn=new Map(pp.map(x=>[x.id,x.full_name])),jn=new Map(jj.map(x=>[x.id,x.project_name]));people=[...personIds.keys()];let old=new Map(rows.map(r=>[r.uuid,r.id]));rows=ww.map(x=>({id:old.get(x.id)||++serial,uuid:x.id,item:x.item,project:jn.get(x.project_id)||'',dept:x.dept,pe:pn.get(x.pe)||'',qa:pn.get(x.qa)||'',pc:pn.get(x.pc)||'',required:x.required_by||'',delivery:x.delivery||'',code:x.ctrl_code||'',schedule:x.schedule_no||'',status:x.status,priority:x.priority||'',rebar:x.rebar??'',mesh:x.mesh_accs??'',special:x.special??'',reason:x.rev_reason||'',notes:x.notes||''}));rows.forEach(routeStatus);refreshPeople();$('projects').innerHTML=jj.map(x=>`<option value="${esc(x.project_name)}"></option>`).join('');render();payLoaded=true;renderPayment();$('syncState').textContent='Online · data loaded'}finally{loading=false;if(pending){pending=false;load().catch(report)}}}
 let serial=0;
 function report(e){$('syncState').textContent='Sync error: '+(e.message||e);}
