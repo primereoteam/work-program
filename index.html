@@ -53,7 +53,6 @@ body.collapsed #paymentPage{margin-left:0}
 #paymentTotals th,#paymentTotals td{background:#32251a;color:#ffbe86;border-top:2px solid #ff9a45;padding:8px;font-weight:700}
 #paymentTotals th{text-align:left}
 #paymentTotals .program-total :is(th,td){background:#303030;color:#eee;border-top:1px solid #646464}
-#paymentTotals .held-tonnage :is(th,td){background:#26231f;color:#ffbf81;border-top:1px solid #494038;font-weight:500}
 #paymentTotals [data-total-amount]{font-variant-numeric:tabular-nums}
 #paymentTotals td small{font-weight:400}
 #paymentBreakdown{border:1px solid #444;border-radius:4px;padding:8px;max-width:720px}
@@ -63,7 +62,7 @@ body.collapsed #paymentPage{margin-left:0}
 <section id="paymentPage" hidden aria-labelledby="paymentTitle">
  <h1 id="paymentTitle"><button type="button" aria-label="Toggle sidebar" onclick="toggleSide()">‹</button> PAYMENT</h1>
  <p class="payment-rates" id="paymentRates" aria-live="polite"></p>
- <p class="payment-note">Chọn item để tính tiền công. Không tự chốt kỳ hay đánh dấu đã trả. Tháng lọc theo Delivery. Tổng Program gồm mọi dòng đang hiển thị; mã SCH trùng được tạm giữ khỏi tổng tính công để tránh cộng hai lần.</p>
+ <p class="payment-note">Chọn item để tính tiền công. Không tự chốt kỳ hay đánh dấu đã trả. Tháng lọc theo Delivery. Tiền công tính theo từng dòng của nhóm đang xem, kể cả các dòng trùng mã SCH.</p>
  <div id="paymentFilters">
   <label>Tháng <input id="paymentMonth" type="month"></label>
   <label>Nhóm <select id="paymentGroup"><option value="">Tất cả</option><option selected>Progress Claim Check</option><option>Completed</option><option>HOLD</option><option>REO PRIME WP</option></select></label>
@@ -187,18 +186,6 @@ function paymentFor(r){
   // Work Program quantities are stored in tonnes. Round each role total once per item.
   return Object.fromEntries(['pe','qa'].map(role=>[role,Math.round(tonnes.reduce((n,v,i)=>n+v*paymentRates[role][payKeys[i]],0))]));
 }
-function paymentDuplicates(){
-  const seen=new Map();
-  for(const r of rows){
-    const k=paymentRef(r);
-    if(k)seen.set(k,(seen.get(k)||0)+1);
-  }
-  return seen;
-}
-function paymentRef(r){
-  const code=String(r.code||'').trim().toUpperCase(), sch=String(r.schedule||'').trim().replace(/^0+(?=\d)/,'');
-  return code&&sch?code+' / '+sch:'';
-}
 const payRoleFilters={pe:$('paymentPE'),qa:$('paymentQA')};
 function paymentPeopleOptions(){
   for(const [role,el] of Object.entries(payRoleFilters)){
@@ -210,21 +197,16 @@ function paymentPeopleOptions(){
     el.value=current;
   }
 }
-function paymentFilteredTotals(visible,duplicates){
+function paymentFilteredTotals(visible){
   const selected=Object.entries(payRoleFilters).map(([role,el])=>[role,el.value]).filter(([,name])=>name);
   const roles=new Set(selected.length?selected.map(([role])=>role):['pe','qa']);
   const sums={pe:0,qa:0}, tonnes={rebar:0,mesh:0,special:0};
-  const program={rebar:0,mesh:0,special:0},held={rebar:0,mesh:0,special:0};
-  let included=0,repeat=0,invalid=0,unassigned=0;
+  const program={rebar:0,mesh:0,special:0};
+  let included=0,invalid=0,unassigned=0;
   for(const r of visible){
     for(const key of payKeys)program[key]+=Number(r[key])||0;
     const amount=paymentFor(r);
     if(!amount){invalid++;continue}
-    if(duplicates.get(paymentRef(r))>1){
-      repeat++;
-      for(const key of payKeys)held[key]+=Number(r[key])||0;
-      continue;
-    }
     included++;
     for(const key of payKeys)tonnes[key]+=Number(r[key]||0);
     for(const role of roles){
@@ -232,9 +214,9 @@ function paymentFilteredTotals(visible,duplicates){
       else unassigned+=amount[role];
     }
   }
-  return {selected,roles,sums,tonnes,program,held,visibleCount:visible.length,included,repeat,invalid,unassigned};
+  return {selected,roles,sums,tonnes,program,visibleCount:visible.length,included,invalid,unassigned};
 }
-function renderPaymentAccrued({selected,sums,included,repeat,invalid}){
+function renderPaymentAccrued({selected,sums,included,invalid}){
   const box=$('paymentAccrued');
   box.hidden=!selected.length||!payLoaded;
   if(box.hidden){box.replaceChildren();return}
@@ -243,10 +225,9 @@ function renderPaymentAccrued({selected,sums,included,repeat,invalid}){
   box.innerHTML=`<strong>Lũy kế theo bộ lọc · ${esc(scope)} · ${esc(group)}</strong>`+
     selected.map(([role,name])=>`<p>${role.toUpperCase()} · ${esc(name)}: <b>${payMoney.format(sums[role])} đ</b></p>`).join('')+
     `<small>${included} item tính tiền · Tạm tính, không phải số đã trả`+
-    (repeat?` · Tạm giữ ${repeat} dòng trùng mã SCH`:'')+
     (invalid?` · Bỏ ${invalid} dòng chưa có khối lượng hợp lệ`:'')+'</small>';
 }
-function renderPaymentTotals({roles,sums,tonnes,program,held,visibleCount,included,repeat,invalid,unassigned}){
+function renderPaymentTotals({sums,tonnes,program,visibleCount,included,invalid,unassigned}){
   const footer=$('paymentTotals');
   footer.hidden=!payLoaded;
   if(footer.hidden){footer.replaceChildren();return}
@@ -259,8 +240,6 @@ function renderPaymentTotals({roles,sums,tonnes,program,held,visibleCount,includ
   ].filter(Boolean);
   footer.innerHTML=`<tr class="program-total">${head('TOTAL PROGRAM',visibleCount+' dòng')}`+
     weightCells(program,'program')+'<td></td><td class="payment-money">Khối lượng gốc</td></tr>'+
-    (repeat?`<tr class="held-tonnage">${head('TẠM GIỮ',repeat+' dòng trùng mã SCH')}`+
-    weightCells(held,'held')+'<td></td><td class="payment-money">Chưa tính công</td></tr>':'')+
     `<tr>${head('TOTAL TÍNH CÔNG',included+' dòng')}`+weightCells(tonnes,'total')+
     `<td></td><td class="payment-money" data-total-amount="combined">${payMoney.format(sums.pe+sums.qa)} đ`+
     (notes.length?`<small>${notes.join(' · ')}</small>`:'')+'</td></tr>';
@@ -286,21 +265,20 @@ function renderPayment(){
   }
   const rate=(category,role)=>payMoney.format(paymentRates[role][category]);
   $('paymentRates').textContent=`VND/t · Rebar: PE ${rate('rebar','pe')}, QA ${rate('rebar','qa')} · Special: PE ${rate('special','pe')}, QA ${rate('special','qa')} · Mesh/Accs: PE ${rate('mesh','pe')}, QA ${rate('mesh','qa')}`;
-  const vv=payVisible(), shown=new Set(vv.map(r=>r.id)), dup=paymentDuplicates();
+  const vv=payVisible(), shown=new Set(vv.map(r=>r.id));
   $('paymentGroupTitle').textContent=$('paymentGroup').value||'Tất cả nhóm';
   $('paymentCount').textContent=vv.length+' '+(vv.length===1?'line':'lines');
-  const totals=paymentFilteredTotals(vv,dup);
+  const totals=paymentFilteredTotals(vv);
   renderPaymentAccrued(totals);
   renderPaymentTotals(totals);
   const byPerson=new Map();
-  let pe=0,qa=0,unassigned=0,hidden=0,invalid=0,selected=0,dupes=0;
+  let pe=0,qa=0,unassigned=0,hidden=0,invalid=0,selected=0;
   for(const r of rows){
     if(!paySelection.has(r.id))continue;
     selected++;
     if(!shown.has(r.id))hidden++;
     const f=paymentFor(r);
     if(!f){invalid++;continue}
-    if(dup.get(paymentRef(r))>1)dupes++;
     for(const role of ['pe','qa']){
       if(!r[role]){unassigned+=f[role];continue}
       const subtotals=byPerson.get(r[role])||{pe:0,qa:0};
@@ -311,16 +289,14 @@ function renderPayment(){
   $('paymentSummary').textContent=payLoaded?
     `${selected} item đã chọn${hidden?' ('+hidden+' ngoài bộ lọc)':''} · PE: ${payMoney.format(pe)} đ · QA: ${payMoney.format(qa)} đ · Tổng đã phân công: ${payMoney.format(pe+qa)} đ`+
     (unassigned?` · Chưa phân công: ${payMoney.format(unassigned)} đ`:'')+
-    (dupes?` · Cần soát ${dupes} dòng có trùng mã SCH`:'')+
     (invalid?` · Bỏ tính ${invalid} dòng không có khối lượng hợp lệ`:''):'Đang tải dữ liệu…';
   $('paymentPeople').innerHTML=[...byPerson].sort(([a],[b])=>a.localeCompare(b,'vi')).map(([n,f])=>
    `<tr><td>${esc(n)}</td><td>${payMoney.format(f.pe)}</td><td>${payMoney.format(f.qa)}</td><td>${payMoney.format(f.pe+f.qa)}</td></tr>`
   ).join('')||'<tr><td colspan="4">Chưa có khoản đã phân công trong các dòng được chọn.</td></tr>';
   $('paymentLines').innerHTML=vv.map(r=>{
-    const f=paymentFor(r), duplicate=dup.get(paymentRef(r))>1, notes=[];
+    const f=paymentFor(r), notes=[];
     if(!f)notes.push('Kiểm tra khối lượng');
     if(f&&(!r.pe||!r.qa))notes.push('Thiếu người PE/QA');
-    if(duplicate)notes.push('Tạm giữ: mã SCH trùng');
     const split=f?[...totals.roles].filter(role=>r[role]).map(role=>[role,f[role]]):[];
     const subtotal=split.reduce((n,[,value])=>n+value,0);
     const breakdown=split.map(([role,value])=>role.toUpperCase()+': '+payMoney.format(value)+' đ').join(' · ');
@@ -333,7 +309,7 @@ function renderPayment(){
       ['pe','qa','pc'].map(k=>`<td>${avatar(r[k])}</td>`).join('')+
       ['required','delivery'].map(k=>`<td>${fmt(r[k])}</td>`).join('')+
       ['code','schedule','status','priority','rebar','mesh','special','total','reason'].map(k=>`<td title="${esc(k==='total'?total(r):r[k])}">${cell(k)}</td>`).join('')+
-      `<td class="payment-money" title="${esc([breakdown,...notes].filter(Boolean).join(' · '))}">${f&&!duplicate&&split.length?payMoney.format(subtotal)+' đ':'–'}${notes.length?`<small class="payment-warn">${esc(notes.join(' · '))}</small>`:''}</td></tr>`;
+      `<td class="payment-money" title="${esc([breakdown,...notes].filter(Boolean).join(' · '))}">${f&&split.length?payMoney.format(subtotal)+' đ':'–'}${notes.length?`<small class="payment-warn">${esc(notes.join(' · '))}</small>`:''}</td></tr>`;
   }).join('')||'<tr><td></td><td>Không có item phù hợp.</td><td colspan="17"></td></tr>';
 }
 $('paymentFilters').addEventListener('input',renderPayment);
@@ -347,8 +323,7 @@ $('paymentLines').addEventListener('change',e=>{
 });
 $('paymentSelect').onclick=()=>{
   if(!admin)return;
-  const dup=paymentDuplicates();
-  for(const r of payVisible())if(paymentFor(r)&&!(dup.get(paymentRef(r))>1))paySelection.add(r.id);
+  for(const r of payVisible())if(paymentFor(r))paySelection.add(r.id);
   renderPayment();
 };
 $('paymentClear').onclick=()=>{paySelection.clear();renderPayment()};
